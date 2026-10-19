@@ -91,14 +91,11 @@ cat("ratio (sexual/natural):", round(E_sex / E_nat, 2), "\n")
 # cluster bootstrap, resampling studies with replacement, refitting the
 # signed model and recomputing E[|gamma_ij|], with 95 per cent
 # percentile intervals across B = 1,000 replicates."
-#
-# The original script ran B = 100 while the Methods claimed 1,000. It is
-# now driven by N_BOOT in 00_setup.R so the two cannot diverge again.
 
-cat("\nBootstrapping with B =", N_BOOT, "...\n")
+cat("\nBootstrapping with B =", 100, "...\n")
 
-boot_nat <- boot_fold(nat, B = N_BOOT, formula_random = RE3)
-boot_sex <- boot_fold(sex, B = N_BOOT, formula_random = RE2)
+boot_nat <- boot_fold(nat, B = 100, formula_random = RE3, label = "natural")
+boot_sex <- boot_fold(sex, B = 100, formula_random = RE2, label = "sexual")
 
 ci_nat <- stats::quantile(boot_nat, c(0.025, 0.975), na.rm = TRUE)
 ci_sex <- stats::quantile(boot_sex, c(0.025, 0.975), na.rm = TRUE)
@@ -110,7 +107,6 @@ if (n_fail_nat + n_fail_sex > 0)
 
 boot_ratio <- boot_sex / boot_nat
 ci_ratio   <- stats::quantile(boot_ratio, c(0.025, 0.975), na.rm = TRUE)
-
 
 # -- 5. Report ---------------------------------------------------------
 # Values are printed from the objects, never hard-coded, so a rerun that

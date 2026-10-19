@@ -103,10 +103,6 @@ cat("\n========== rma.mv: gamma + log(sample size) (REPORTED) ==========\n")
 print(summary(rma_rp_z_ss))
 
 # 2d. Sensitivity: conservative sampling variance.
-# --- CHECK BEFORE SUBMISSION, see README ---
-# Figure 2b draws its line and its slope annotation from THIS model, not
-# from rma_rp_z. The two give a very similar slope, but the figure
-# caption and the Results sentence should name the same model.
 rma_rp_z_con <- metafor::rma.mv(
   yi = Rp_z, V = Vz_con, mods = ~ Gamma.ij + Sample.size.c,
   random = RE3_rp, data = df_rp, method = "REML")

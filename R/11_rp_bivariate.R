@@ -1,44 +1,60 @@
 # ======================================================================
-# 11_rp_bivariate.R - BIVARIATE RANDOM-EFFECTS META-ANALYSIS (metafor)
+# 11_rp_bivariate.R - SENSITIVITY OF RHO TO THE WITHIN-PAIR SAMPLING
+#                     CORRELATION (metafor, REML)
 #
 # Manuscript sections served:
-#   Methods > Bivariate model of phenotypic correlations and
-#             correlational selection gradients
-#   Results > Bivariate model
-#     signed mean gamma_ij = 0.013, 95% CI [-0.011, 0.038], P = 0.29
-#     mean z(Rp)           = 0.142, 95% CI [ 0.022, 0.262], P = 0.021
-#     REML rho_B           = 0.78, weakly identified
+#   Methods > Bivariate model (sensitivity analysis over r_w)
+#   Results > Bivariate model (robustness of rho to r_w)
+#     (numbers to be filled in after the run)
 #
-# Requires: df_rp (10_rp_metaregression.R)
-# Produces: fit_biv, rho_sensitivity
+# Requires: df_rp (10_rp_metaregression.R); R_WITHIN_SENS, PATHS,
+#           save_model (00_setup.R)
+# Produces: fits_rw, rho_sensitivity, ci_rw0
 #
-# WHY A BIVARIATE MODEL RATHER THAN A META-REGRESSION
-#   A meta-regression of Rp on gamma_ij treats gamma_ij as a fixed,
-#   error-free predictor, so its sampling error is discarded and the
-#   relationship is attenuated by regression dilution. It also assumes
-#   an independent predictor, which fails because gamma_ij and Rp are
-#   estimated from the same individuals. The bivariate model treats both
-#   as outcomes, each carrying its own sampling variance, and estimates
-#   the between-study correlation of their true effects, rho_B, directly.
+# PURPOSE
+#   12_rp_bivariate_brms.R estimates rho, the observation-level
+#   correlation of true gamma_ij and true z(Rp), assuming the sampling
+#   errors of the two are uncorrelated (r_w = 0). Both are estimated on
+#   the same individuals, so this assumption may not hold. brms cannot
+#   vary it; metafor can, because the sampling covariance enters through
+#   the known matrix V. This script refits the same model over a range
+#   of r_w and reports how rho changes.
 #
-# MODEL
-#   y_kj = mu_j + u_kj + e_kj + eps_kj
-#   with (u_k,gamma, u_k,z) ~ N(0, [tau_g^2, rho_B tau_g tau_z;
-#                                   rho_B tau_g tau_z, tau_z^2])
-#   ~ 0 + outcome              gives an outcome-specific grand mean
-#   ~ outcome | study_id, UN   estimates tau_g^2, tau_z^2 and rho_B
+# MODEL (long format: two rows per trait pair, outcome = gamma or zRp)
+#   y_kpj = mu_j + s_kj + o_kpj + e_kpj
+#   ~ 0 + outcome              outcome-specific grand mean
+#   ~ outcome | study_id, DIAG study intercept per outcome, own variance,
+#                              no correlation (clustering only)
+#   ~ outcome | pair_id,  UN   pair effect per outcome, own variance,
+#                              correlation phi = rho
+#   e_kpj                      sampling error with covariance V
+#
+#   metafor calls the correlation of the second random term "phi"; it is
+#   the same quantity as rho in script 12.
+#
+# DIFFERENCES FROM SCRIPT 12
+#   - No group_id level: rma.mv allows at most two "~ inner | outer"
+#     terms. Group-level SDs in script 12 are close to zero, so dropping
+#     this level has little effect.
+#   - REML instead of Bayesian estimation.
+#   At r_w = 0 the two scripts should give a similar rho; that serves as
+#   a cross-check.
+#
+# CHANGES FROM THE EARLIER VERSION OF THIS SCRIPT
+#   - Study level was "~ outcome | study_id, UN", estimating rho_B as a
+#     between-study correlation. Replaced by DIAG (see 12 for why the
+#     study level is not the right level for this question).
+#   - Pair level was "~ 1 | pair_id", which gave the gamma row and the
+#     zRp row of a pair one shared random effect. That fixed the
+#     pair-level correlation at +1 with equal variances for both
+#     outcomes. Replaced by "~ outcome | pair_id, UN", which estimates
+#     the two variances and the correlation.
 #
 # V
-#   One 2x2 block per trait pair. Diagonal entries are the sampling
-#   variances of gamma_hat_ij and z(Rp_hat); the off-diagonal is
-#   r_w sqrt(Var(gamma) Var(z)). r_w cannot be derived analytically
-#   without the raw trait covariances, so it is set to R_WITHIN (0.5)
-#   for the primary fit and varied over R_WITHIN_SENS in section 5.
-#
-# THE REML rho_B SITS NEAR THE PARAMETER BOUNDARY
-#   Its profile interval runs to about [0.00, 0.98], so the Results lead
-#   with the Bayesian estimate from 12_rp_bivariate_brms.R and report
-#   this one as agreeing in direction. Keep that ordering.
+#   One 2x2 block per trait pair. Diagonal: sampling variances of
+#   gamma_hat_ij (Gamma.ij.se^2) and z(Rp_hat) (1/(n-3)). Off-diagonal:
+#   r_w * sqrt(Var(gamma) * Var(z)). A higher r_w attributes more of
+#   the observed covariance to sampling error, leaving less for rho.
 # ======================================================================
 
 
@@ -61,8 +77,7 @@ long <- dat %>%
   dplyr::transmute(
     row_k,
     study_id = as.character(ID),
-    group_id = as.character(group_id),
-    pair_id  = row_k,
+    pair_id  = as.character(row_k),         # one level per trait pair
     gamma_yi = Gamma.ij, gamma_vi = gamma_vi,
     zRp_yi   = zRp,      zRp_vi   = zRp_var) %>%
   tidyr::pivot_longer(c(gamma_yi, gamma_vi, zRp_yi, zRp_vi),
@@ -73,6 +88,7 @@ long <- dat %>%
 
 
 # -- 3. Bivariate sampling-variance matrix -----------------------------
+# Rows alternate gamma, zRp within each pair, matching the long format.
 
 build_V_biv <- function(v_g, v_z, r_within) {
   k <- length(v_g)
@@ -89,73 +105,79 @@ build_V_biv <- function(v_g, v_z, r_within) {
 
 v_g <- dat$gamma_vi
 v_z <- dat$zRp_var
-V_biv <- build_V_biv(v_g, v_z, R_WITHIN)
-
-stopifnot(isSymmetric(V_biv), !anyNA(V_biv),
-          nrow(V_biv) == nrow(long))
 
 
-# -- 4. Fit ------------------------------------------------------------
+# -- 4. Fit over r_w ---------------------------------------------------
+# r_w = 0 is always included, as the cross-check against script 12.
 
-fit_biv <- metafor::rma.mv(
-  yi     = yi,
-  V      = V_biv,
-  mods   = ~ 0 + outcome,
-  random = list(~ outcome | study_id, ~ 1 | pair_id),
-  struct = "UN",
-  data   = long,
-  method = "REML",
-  sparse = TRUE,
-  control = list(optimizer = "nlminb", rel.tol = 1e-8)
-)
+rw_grid <- sort(unique(c(0, R_WITHIN_SENS)))
 
-cat("\n========== BIVARIATE MODEL (r_within =", R_WITHIN, ") ==========\n")
-print(summary(fit_biv))
+fit_one <- function(rw) {
+  V <- build_V_biv(v_g, v_z, rw)
+  stopifnot(isSymmetric(V), !anyNA(V), nrow(V) == nrow(long))
+  tryCatch(
+    metafor::rma.mv(
+      yi      = yi,
+      V       = V,
+      mods    = ~ 0 + outcome,
+      random  = list(~ outcome | study_id, ~ outcome | pair_id),
+      struct  = c("DIAG", "UN"),
+      data    = long,
+      method  = "REML",
+      sparse  = TRUE,
+      control = list(optimizer = "nlminb", rel.tol = 1e-8)),
+    error = function(e) {
+      cat("Fit failed at r_w =", rw, ":", conditionMessage(e), "\n"); NULL })
+}
 
-cat("\nrho_B      =", round(fit_biv$rho, 3), "\n")
-cat("tau_gamma  =", round(sqrt(fit_biv$tau2[1]), 3),
-    "  tau_zRp =", round(sqrt(fit_biv$tau2[2]), 3), "\n")
-
-# Outcome-specific grand means, as quoted in the Results
-biv_means <- data.frame(
-  outcome  = c("gamma_ij", "z(Rp)"),
-  estimate = round(as.numeric(fit_biv$beta), 3),
-  ci_lower = round(fit_biv$ci.lb, 3),
-  ci_upper = round(fit_biv$ci.ub, 3),
-  p        = signif(fit_biv$pval, 3)
-)
-cat("\n---- Outcome means ----\n"); print(biv_means, row.names = FALSE)
-
-# Profile-likelihood intervals. These often run to the boundary for
-# rho_B; that is the weak identification noted in the Results, not a
-# convergence failure.
-ci_biv <- tryCatch(stats::confint(fit_biv),
-                   error = function(e) {
-                     cat("confint failed:", conditionMessage(e), "\n"); NULL })
-print(ci_biv)
+fits_rw <- lapply(rw_grid, fit_one)
+names(fits_rw) <- paste0("rw_", rw_grid)
 
 
-# -- 5. Sensitivity to the within-pair sampling correlation ------------
-# Methods: "I set r_w = 0.5 for the primary analysis and conducted
-# sensitivity analyses over r_w in {0, 0.3, 0.5, 0.7, 0.9}".
+# -- 5. Sensitivity table ----------------------------------------------
+# rho (phi in metafor) plus the pair-level SDs. If a pair-level SD hits
+# zero at high r_w, the model attributes all covariation to sampling
+# error and rho is no longer interpretable at that r_w.
 
-cat("\n---- Sensitivity: r_within ----\n")
-rho_sensitivity <- do.call(rbind, lapply(R_WITHIN_SENS, function(rw) {
-  f <- tryCatch(
-    metafor::rma.mv(yi, build_V_biv(v_g, v_z, rw), mods = ~ 0 + outcome,
-                    random = list(~ outcome | study_id, ~ 1 | pair_id),
-                    struct = "UN", data = long, method = "REML", sparse = TRUE,
-                    control = list(optimizer = "nlminb", rel.tol = 1e-8)),
-    error = function(e) NULL)
-  data.frame(r_within = rw,
-             rho_B = if (is.null(f)) NA_real_ else round(f$rho, 3))
+rho_sensitivity <- do.call(rbind, lapply(seq_along(rw_grid), function(i) {
+  f <- fits_rw[[i]]
+  data.frame(
+    r_within      = rw_grid[i],
+    rho           = if (is.null(f)) NA_real_ else round(f$phi, 3),
+    sd_pair_gamma = if (is.null(f)) NA_real_ else round(sqrt(f$gamma2[1]), 3),
+    sd_pair_zRp   = if (is.null(f)) NA_real_ else round(sqrt(f$gamma2[2]), 3),
+    sd_study_gamma = if (is.null(f)) NA_real_ else round(sqrt(f$tau2[1]), 3),
+    sd_study_zRp   = if (is.null(f)) NA_real_ else round(sqrt(f$tau2[2]), 3)
+  )
 }))
+
+cat("\n========== Sensitivity of rho to r_w ==========\n")
 print(rho_sensitivity, row.names = FALSE)
 
+
+# -- 6. Cross-check at r_w = 0 -----------------------------------------
+# Full summary and a profile-likelihood interval for rho, to compare
+# with the Bayesian estimate in script 12.
+
+fit_rw0 <- fits_rw[["rw_0"]]
+ci_rw0  <- NULL
+if (!is.null(fit_rw0)) {
+  cat("\n---- Model at r_w = 0 ----\n")
+  print(summary(fit_rw0))
+  ci_rw0 <- tryCatch(stats::confint(fit_rw0, phi = 1),
+                     error = function(e) {
+                       cat("confint failed:", conditionMessage(e), "\n"); NULL })
+  cat("\nProfile-likelihood 95% CI for rho at r_w = 0:\n")
+  print(ci_rw0)
+}
+
+
+# -- 7. Save -----------------------------------------------------------
+
 utils::write.csv(rho_sensitivity,
-                 file.path(PATHS$tables, "rho_B_sensitivity.csv"),
+                 file.path(PATHS$tables, "rho_obs_sensitivity_rw.csv"),
                  row.names = FALSE)
 
-save_model(list(fit = fit_biv, means = biv_means,
-                sensitivity = rho_sensitivity, ci = ci_biv),
+save_model(list(fits = fits_rw, sensitivity = rho_sensitivity,
+                ci_rw0 = ci_rw0),
            "11_rp_bivariate")

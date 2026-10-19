@@ -6,11 +6,6 @@
 # Manuscript sections served:
 #   Methods > Data extraction
 #   Methods > Effect size calculation (the |gamma| <= 2 exclusion)
-#
-# Exclusion chain, and the counts each step should give:
-#   Masterdata.xlsx                          1,709 rows (1,681 with an ID)
-#   drop ID 8 (implausible gradients)        1,660 rows, 72 studies
-#   drop rows with |gamma_ii| or |gamma_ij| > 2
 # ======================================================================
 
 
@@ -39,10 +34,6 @@ df[numeric_cols] <- lapply(df[numeric_cols],
 
 
 # -- 3. Taxonomic harmonisation ----------------------------------------
-# Only spelling is corrected here, so df carries the species that were
-# actually studied and the species count is the true one. Species the
-# Open Tree of Life cannot place get a stand-in in 03_phylogeny.R, for
-# the position of their tip only.
 
 df$Latin.name <- trimws(df$Latin.name)
 
@@ -102,6 +93,10 @@ df$group_id <- ifelse(
   paste0("study_", df$ID, "_all"),
   paste0("study_", df$ID, "_", df$Grouping)
 )
+# Within-study grouping level, same definition as combined_df:
+# study + Latin name + Grouping + fitness measure. Used as a random effect.
+df$group_id <- paste0(df$ID, "_", df$Latin.name, "_",
+                      df$Grouping, "_", df$Fitness.measurement)
 
 
 # -- 6. Report ---------------------------------------------------------

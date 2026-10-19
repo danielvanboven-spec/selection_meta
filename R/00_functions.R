@@ -102,11 +102,16 @@ fold_norm <- function(fit) {
 #'
 #' Resamples STUDIES with replacement, refits the signed model, and
 #' recomputes E[|gamma|]. Percentile intervals are taken across
-#' replicates (Methods: B = 1,000).
-boot_fold <- function(data, B = N_BOOT, formula_random, seed = SEED) {
+#' replicates (Methods: B = 1,000). Shows a progress bar.
+boot_fold <- function(data, B = N_BOOT, formula_random, seed = SEED,
+                      label = "") {
   set.seed(seed)
   studies <- unique(data$study_id)
   out     <- numeric(B)
+  
+  cat("\nBootstrap", label, "(B =", B, ")\n")
+  pb <- utils::txtProgressBar(min = 0, max = B, style = 3)
+  on.exit(close(pb), add = TRUE)
   
   for (b in seq_len(B)) {
     pick <- sample(studies, length(studies), replace = TRUE)
@@ -125,10 +130,10 @@ boot_fold <- function(data, B = N_BOOT, formula_random, seed = SEED) {
       error = function(e) NULL
     )
     out[b] <- if (is.null(fit_b)) NA_real_ else fold_norm(fit_b)
+    utils::setTxtProgressBar(pb, b)
   }
   out
 }
-
 
 # ======================================================================
 # SECTION B - KRZANOWSKI SUBSPACE COMPARISON

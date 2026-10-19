@@ -34,6 +34,12 @@ df_gii$abs_gii <- abs(df_gii$Gamma.ii)
 df_gij$obs_id <- factor(seq_len(nrow(df_gij)))
 df_gii$obs_id <- factor(seq_len(nrow(df_gii)))
 
+# Same group_id definition as combined_df: study + Latin name + Grouping + fitness measure
+make_group_id <- function(d) paste0(d$ID, "_", d$Latin.name, "_",
+                                    d$Grouping, "_", d$Fitness.measurement)
+df_gij$group_id <- make_group_id(df_gij)
+df_gii$group_id <- make_group_id(df_gii)
+
 for (v in c("ID", "group_id")) {
   df_gij[[v]] <- as.factor(df_gij[[v]])
   df_gii[[v]] <- as.factor(df_gii[[v]])
@@ -44,7 +50,6 @@ cat("gamma_ij: k =", nrow(df_gij), "| studies:", nlevels(df_gij$ID),
     "| groups:", nlevels(df_gij$group_id), "\n")
 cat("gamma_ii: k =", nrow(df_gii), "| studies:", nlevels(df_gii$ID),
     "| groups:", nlevels(df_gii$group_id), "\n")
-
 RE3_egger <- list(~ 1 | ID, ~ 1 | group_id, ~ 1 | obs_id)
 
 
