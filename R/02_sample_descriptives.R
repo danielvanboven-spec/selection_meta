@@ -6,8 +6,10 @@
 #   Results > Sample and study characteristics
 #
 # Requires: df (01_load_clean.R)
-# Produces: gamma_check, tax_summary, predictor_tables
+# Produces: gamma_check, tax_summary, predictor_tables, pair_grid
 #           output/tables/predictor_distributions.csv
+#           output/tables/trait_pair_expectation.csv
+#           output/tables/gamma_matrix_inventory.csv
 # ======================================================================
 
 
@@ -62,6 +64,20 @@ print(as.data.frame(tax_by_kingdom), row.names = FALSE)
 
 ij <- df[!is.na(df$Gamma.ij), ]
 
+# Trait types with one spelling per type ("Life-History" -> "Life-history"),
+# used for the trait-type counts here and in 3b, as in Fig. 2
+fix_case <- function(x) {
+  x <- trimws(as.character(x))
+  x[x %in% c("", "N/A", "NA")] <- NA
+  sub("^(.)", "\\U\\1", tolower(x), perl = TRUE)
+}
+ij$Type.of.trait  <- fix_case(ij$Type.of.trait)
+ij$Type.of.trait2 <- fix_case(ij$Type.of.trait2)
+ij$Type.match <- ifelse(is.na(ij$Type.of.trait) | is.na(ij$Type.of.trait2),
+                        NA_character_,
+                        ifelse(ij$Type.of.trait == ij$Type.of.trait2,
+                               "Same", "Different"))
+
 pct_table <- function(x, label) {
   x <- x[!is.na(x) & x != "N/A"]
   tb <- sort(table(x), decreasing = TRUE)
@@ -94,6 +110,64 @@ cat("\nSample size across gamma_ij rows: median",
     stats::median(ij$Sample.size, na.rm = TRUE),
     "| range", paste(range(ij$Sample.size, na.rm = TRUE), collapse = " to "), "\n")
 
+
+# -- 3b. Trait-type pairing against random expectation -----------------
+# Fig. 2 legend. The unit is the correlational gradient: every gamma_ij
+# contributes its two trait types, so a trait that enters several
+# gradients is counted once per gradient, as in Fig. 2.
+# Null model: trait types are paired at random. Each type gets its share
+# of all 2N trait positions (trait 1 and trait 2 together); the expected
+# share of an unordered pair is 2 * p_a * p_b for two different types and
+# p_a^2 for two traits of the same type.
+# One-df chi-square: the focal category against all other pairs.
+
+tp <- data.frame(t1 = ij$Type.of.trait,
+                 t2 = ij$Type.of.trait2,
+                 stringsAsFactors = FALSE)
+tp <- tp[!is.na(tp$t1) & !is.na(tp$t2), ]
+n_tp <- nrow(tp)
+
+p_type  <- prop.table(table(c(tp$t1, tp$t2)))
+tp$pair <- ifelse(tp$t1 <= tp$t2,
+                  paste(tp$t1, tp$t2, sep = " - "),
+                  paste(tp$t2, tp$t1, sep = " - "))
+
+# Observed vs expected for every pair
+pair_grid <- expand.grid(a = sort(names(p_type)), b = sort(names(p_type)),
+                         stringsAsFactors = FALSE)
+pair_grid <- pair_grid[pair_grid$a <= pair_grid$b, ]
+pair_grid$pair      <- paste(pair_grid$a, pair_grid$b, sep = " - ")
+pair_grid$exp_share <- ifelse(pair_grid$a == pair_grid$b,
+                              p_type[pair_grid$a]^2,
+                              2 * p_type[pair_grid$a] * p_type[pair_grid$b])
+pair_grid$obs   <- as.numeric(table(tp$pair)[pair_grid$pair])
+pair_grid$obs[is.na(pair_grid$obs)] <- 0
+pair_grid$exp   <- n_tp * pair_grid$exp_share
+pair_grid$ratio <- pair_grid$obs / pair_grid$exp
+
+cat("\n---- Trait-type pairs: observed vs random pairing ----\n")
+print(pair_grid[order(-pair_grid$obs), c("pair", "obs", "exp", "ratio")],
+      row.names = FALSE, digits = 3)
+
+# Morphological - Physiological
+o_mp <- sum(tp$pair == "Morphological - Physiological")
+e_mp <- 2 * p_type[["Morphological"]] * p_type[["Physiological"]]
+chi_mp <- stats::chisq.test(c(o_mp, n_tp - o_mp), p = c(e_mp, 1 - e_mp))
+cat(sprintf("\nMorphological - Physiological: %d of %d (%.1f%%), expected %.1f (%.1f%%), obs/exp = %.2f, chi2_1 = %.2f, P = %.3g\n",
+            o_mp, n_tp, 100 * o_mp / n_tp, n_tp * e_mp, 100 * e_mp,
+            o_mp / (n_tp * e_mp), chi_mp$statistic, chi_mp$p.value))
+
+# Same type vs different type
+o_same <- sum(tp$t1 == tp$t2)
+e_same <- sum(p_type^2)
+chi_same <- stats::chisq.test(c(o_same, n_tp - o_same), p = c(e_same, 1 - e_same))
+cat(sprintf("Same-type pairs: %d of %d (%.1f%%), expected %.1f (%.1f%%), obs/exp = %.2f, chi2_1 = %.2f, P = %.3g\n",
+            o_same, n_tp, 100 * o_same / n_tp, n_tp * e_same, 100 * e_same,
+            o_same / (n_tp * e_same), chi_same$statistic, chi_same$p.value))
+
+utils::write.csv(pair_grid[order(-pair_grid$obs), c("pair", "obs", "exp", "ratio")],
+                 file.path(PATHS$tables, "trait_pair_expectation.csv"),
+                 row.names = FALSE)
 
 # -- 4. Gamma-matrix inventory -----------------------------------------
 # Methods: "there were 213 gamma-matrices (defined by unique study x
@@ -179,4 +253,3 @@ print(as.data.frame(dplyr::count(gap_check, P.available)), row.names = FALSE)
 utils::write.csv(gamma_check,
                  file.path(PATHS$tables, "gamma_matrix_inventory.csv"),
                  row.names = FALSE)
-
