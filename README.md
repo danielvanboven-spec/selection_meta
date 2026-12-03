@@ -66,6 +66,7 @@ selection_meta/
 ├── figures/
 │   ├── fig01_phylogeny.R
 │   ├── fig02_orchard_quadrant.R
+|   ├── fig02_trait_types.R
 │   ├── fig03_krzanowski.R
 │   └── figS4_funnel_plots.R
 ├── data/
