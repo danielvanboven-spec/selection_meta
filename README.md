@@ -27,18 +27,6 @@ Optional: `data/raw_studies/` (script 04) and `data/photos/` (Figure 1).
 
 ---
 
-## What changed in this restructure
-
-The previous 25 scripts have been reorganised into 15 analysis scripts and
-4 figure scripts. **Only code that produces something appearing in the
-manuscript or the supplement has been kept.** Nothing has been added to the
-analysis; the changes are pruning, ordering, bug fixes, and the addition of
-a reconciliation step.
-
-Read the two sections below before running anything for the submission.
-
----
-
 ## Layout
 
 ```
