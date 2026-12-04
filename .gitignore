@@ -12,6 +12,7 @@
 !/output/
 /output/*
 !/output/figures/
+!/output/models/
 
 # Binnen die mappen niet meenemen
 .Rhistory
