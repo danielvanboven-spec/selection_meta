@@ -17,5 +17,4 @@
 # Binnen die mappen niet meenemen
 .Rhistory
 .RData
-*.rds
 ~$*
